@@ -1,0 +1,347 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  PLAYER
+  ADMIN
+}
+
+enum QuestDifficulty {
+  MUDAH
+  MENENGAH
+  SULIT
+}
+
+enum QuestType {
+  HISTORY_QUIZ
+  CULTURE_QUIZ
+  DAILY_CHALLENGE
+}
+
+enum QuestAttemptStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+enum MissionType {
+  COMPLETE_QUESTS
+  PERFECT_SCORE
+  DAILY_QUIZ_STREAK
+  EARN_XP
+}
+
+enum BadgeCategory {
+  XP_HUNTER
+  PENJELAJAH
+  CENDEKIAWAN
+  VETERAN
+  PROBLEM_SOLVER
+}
+
+enum BadgeRequirementType {
+  TOTAL_XP
+  ISLANDS_EXPLORED
+  QUESTS_COMPLETED
+  PLAYTIME_MINUTES
+  PERFECT_QUESTS
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  username     String    @unique
+  email        String    @unique
+  passwordHash String
+  role         UserRole  @default(PLAYER)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastLoginAt  DateTime?
+
+  profile           GameProfile?
+  questAttempts     QuestAttempt[]
+  questProgress     UserQuestProgress[]
+  dailyQuizAttempts DailyQuizAttempt[]
+  missionProgress   UserMissionProgress[]
+  badges            UserBadge[]
+  islandProgress    UserIslandProgress[]
+
+  @@index([email])
+  @@index([username])
+}
+
+model Character {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  title       String
+  origin      String
+  description String
+  imageUrl    String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  profiles GameProfile[]
+}
+
+model GameProfile {
+  id                  String    @id @default(cuid())
+  userId              String    @unique
+  selectedCharacterId String?
+  totalXP             Int       @default(0)
+  currentLevel        Int       @default(1)
+  totalScore          Int       @default(0)
+  totalPlaySeconds    Int       @default(0)
+  currentStreak       Int       @default(0)
+  longestStreak       Int       @default(0)
+  lastDailyQuizAt     DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  user              User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  selectedCharacter Character? @relation(fields: [selectedCharacterId], references: [id], onDelete: SetNull)
+
+  @@index([totalXP(sort: Desc), totalScore(sort: Desc)])
+}
+
+model Island {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  description String
+  imageUrl    String
+  sortOrder   Int     @default(0)
+  isActive    Boolean @default(true)
+
+  quests       Quest[]
+  userProgress UserIslandProgress[]
+
+  @@index([sortOrder])
+}
+
+model Quest {
+  id           String          @id @default(cuid())
+  islandId     String
+  title        String
+  slug         String          @unique
+  description  String
+  wilayah      String
+  era          String?
+  thumbnailUrl String
+  posTop       String          @default("50%")
+  posLeft      String          @default("50%")
+  xpRequired   Int             @default(0)
+  difficulty   QuestDifficulty @default(MUDAH)
+  type         QuestType       @default(HISTORY_QUIZ)
+  rewardXP     Int             @default(150)
+  maxScore     Int             @default(100)
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  island       Island              @relation(fields: [islandId], references: [id], onDelete: Restrict)
+  questions    Question[]
+  attempts     QuestAttempt[]
+  userProgress UserQuestProgress[]
+  dailyQuizzes DailyQuiz[]
+
+  @@index([islandId, xpRequired])
+  @@index([type, isActive])
+}
+
+model Question {
+  id           String  @id @default(cuid())
+  questId      String
+  questionText String
+  explanation  String?
+  points       Int     @default(25)
+  sortOrder    Int     @default(0)
+
+  quest        Quest          @relation(fields: [questId], references: [id], onDelete: Cascade)
+  options      AnswerOption[]
+  questAnswers QuestAnswer[]
+
+  @@index([questId, sortOrder])
+}
+
+model AnswerOption {
+  id         String  @id @default(cuid())
+  questionId String
+  optionText String
+  isCorrect  Boolean @default(false)
+  sortOrder  Int     @default(0)
+
+  question          Question           @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  questAnswers      QuestAnswer[]
+  dailyQuizAttempts DailyQuizAttempt[]
+
+  @@index([questionId, sortOrder])
+}
+
+model QuestAttempt {
+  id             String             @id @default(cuid())
+  userId         String
+  questId        String
+  score          Int                @default(0)
+  xpEarned       Int                @default(0)
+  totalQuestions Int                @default(0)
+  correctAnswers Int                @default(0)
+  timeSpentSec   Int                @default(0)
+  status         QuestAttemptStatus @default(IN_PROGRESS)
+  startedAt      DateTime           @default(now())
+  completedAt    DateTime?
+
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quest   Quest         @relation(fields: [questId], references: [id], onDelete: Restrict)
+  answers QuestAnswer[]
+
+  @@index([userId, questId, status])
+  @@index([userId, completedAt(sort: Desc)])
+}
+
+model QuestAnswer {
+  id               String  @id @default(cuid())
+  attemptId        String
+  questionId       String
+  selectedOptionId String
+  isCorrect        Boolean
+  pointsEarned     Int     @default(0)
+
+  attempt        QuestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question       Question     @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  selectedOption AnswerOption @relation(fields: [selectedOptionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+}
+
+model UserQuestProgress {
+  id          String    @id @default(cuid())
+  userId      String
+  questId     String
+  isUnlocked  Boolean   @default(false)
+  isCompleted Boolean   @default(false)
+  bestScore   Int       @default(0)
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quest Quest @relation(fields: [questId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, questId])
+  @@index([userId, isCompleted])
+}
+
+model DailyQuiz {
+  id        String   @id @default(cuid())
+  questId   String
+  quizDate  String   @unique // YYYY-MM-DD in Asia/Jakarta
+  rewardXP  Int      @default(75)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  quest    Quest              @relation(fields: [questId], references: [id], onDelete: Restrict)
+  attempts DailyQuizAttempt[]
+
+  @@index([quizDate, isActive])
+}
+
+model DailyQuizAttempt {
+  id               String   @id @default(cuid())
+  userId           String
+  dailyQuizId      String
+  selectedOptionId String
+  isCorrect        Boolean
+  xpEarned         Int      @default(0)
+  answeredAt       DateTime @default(now())
+
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dailyQuiz      DailyQuiz    @relation(fields: [dailyQuizId], references: [id], onDelete: Cascade)
+  selectedOption AnswerOption @relation(fields: [selectedOptionId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, dailyQuizId])
+  @@index([userId, answeredAt(sort: Desc)])
+}
+
+model WeeklyMission {
+  id          String      @id @default(cuid())
+  slug        String      @unique
+  title       String
+  description String
+  missionType MissionType
+  targetValue Int
+  rewardXP    Int
+  startAt     DateTime
+  endAt       DateTime
+  isActive    Boolean     @default(true)
+
+  userProgress UserMissionProgress[]
+
+  @@index([isActive, startAt, endAt])
+}
+
+model UserMissionProgress {
+  id           String    @id @default(cuid())
+  userId       String
+  missionId    String
+  currentValue Int       @default(0)
+  isCompleted  Boolean   @default(false)
+  claimedAt    DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mission WeeklyMission @relation(fields: [missionId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, missionId])
+  @@index([userId, isCompleted])
+}
+
+model Badge {
+  id               String               @id @default(cuid())
+  name             String
+  slug             String               @unique
+  description      String
+  imageUrl         String
+  category         BadgeCategory
+  requirementType  BadgeRequirementType
+  requirementValue Int
+  sortOrder        Int                  @default(0)
+
+  userBadges UserBadge[]
+
+  @@index([category, sortOrder])
+}
+
+model UserBadge {
+  id       String   @id @default(cuid())
+  userId   String
+  badgeId  String
+  earnedAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, badgeId])
+  @@index([userId, earnedAt(sort: Desc)])
+}
+
+model UserIslandProgress {
+  id                  String    @id @default(cuid())
+  userId              String
+  islandId            String
+  isUnlocked          Boolean   @default(true)
+  completedQuestCount Int       @default(0)
+  discoveredAt        DateTime?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  island Island @relation(fields: [islandId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, islandId])
+  @@index([userId])
+}
